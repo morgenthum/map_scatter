@@ -3,6 +3,7 @@ use std::sync::Arc;
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy_map_scatter::prelude::*;
+use glam::Vec2 as ScatterVec2;
 use rand::Rng;
 
 /// Resource to hold asset handles
@@ -26,7 +27,6 @@ fn main() {
         .add_plugins(DefaultPlugins)
         .add_plugins(MapScatterPlugin)
         .add_systems(Startup, (setup_camera, load_assets))
-        .add_systems(Startup, load_assets)
         .add_systems(Update, (trigger_request, randomize_scale))
         .add_observer(on_scatter_finished)
         .run();
@@ -73,7 +73,7 @@ fn trigger_request(
     };
 
     // The domain size for scattering.
-    let domain_extent = Vec2::new(500.0, 500.0);
+    let domain_extent = ScatterVec2::new(500.0, 500.0);
 
     // Create and register texture from image asset.
     let texture = ImageTexture::from_image(image, domain_extent).expect("texture from image");

@@ -35,7 +35,10 @@ This page highlights the most important entry points, configuration knobs, and c
 
 | bevy_map_scatter | map_scatter | bevy |
 | --- | --- | --- |
+| 0.5 | 0.4 | 0.19 |
 | 0.4 | 0.4 | 0.18 |
+| 0.3 | 0.3 | 0.17 |
+| 0.2 | 0.2 | 0.17 |
 
 ## Links
 

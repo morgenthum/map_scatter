@@ -1,8 +1,8 @@
 [package]
 name = "bevy_map_scatter"
-version = "0.4.1"
+version = "0.5.0"
 edition = "2021"
-rust-version = "1.89"
+rust-version = "1.95"
 license = "MIT OR Apache-2.0"
 authors = ["Mario Morgenthum <mario.morgenthum@gmail.com>"]
 description = "Bevy plugin that integrates the `map_scatter` core crate for object scattering with field-graph evaluation and sampling"
@@ -18,7 +18,8 @@ serde = ["dep:serde", "map_scatter/serde"]
 ron = ["dep:ron", "serde"]
 
 [dependencies]
-bevy = { default-features = false, version = "0.18", features = [
+bevy = { default-features = false, version = "0.19", features = [
+    "async_executor",
     "bevy_asset",
     "bevy_image",
     "bevy_log",

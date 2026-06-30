@@ -4,7 +4,7 @@ This page gets you from zero to a working scatter run. Choose the core library i
 
 ## Prerequisites
 
-- Rust 1.89 (see `rust-toolchain.toml`)
+- Rust 1.95 (see workspace `rust-version`)
 - Basic familiarity with Rust and Cargo
 
 ## Install
@@ -25,8 +25,8 @@ This page gets you from zero to a working scatter run. Choose the core library i
 === "Bevy plugin"
     ```toml
     [dependencies]
-    bevy = "0.18"
-    bevy_map_scatter = "0.4"
+    bevy = "0.19"
+    bevy_map_scatter = "0.5"
     ```
 
     Optional:

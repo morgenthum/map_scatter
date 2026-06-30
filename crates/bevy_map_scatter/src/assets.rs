@@ -1,15 +1,22 @@
-use core::result::Result;
+#[cfg(feature = "ron")]
+use std::collections::BTreeMap;
+use std::result::Result;
 
 use bevy::asset::io::Reader;
-use bevy::asset::{AssetLoader, LoadContext};
+#[cfg(feature = "ron")]
+use bevy::asset::io::{AsyncWriteExt, Writer};
+#[cfg(feature = "ron")]
+use bevy::asset::{saver::AssetSaver, saver::SavedAsset, AssetPath};
+use bevy::asset::{AssetLoader, LoadContext, ReflectAsset};
 use bevy::prelude::*;
-use bevy::tasks::ConditionalSendFuture;
 use map_scatter::prelude::*;
+#[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
 /// Asset describing a complete scatter [`Plan`] for `map_scatter`.
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
-#[derive(Asset, TypePath, Clone, Debug)]
+#[derive(Asset, Reflect, Clone, Debug)]
+#[reflect(Asset)]
 pub struct ScatterPlanAsset {
     /// Ordered list of layer definitions in the plan.
     pub layers: Vec<ScatterLayerDef>,
@@ -17,7 +24,7 @@ pub struct ScatterPlanAsset {
 
 /// Layer definition within a [`ScatterPlanAsset`].
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Reflect)]
 pub struct ScatterLayerDef {
     /// Unique identifier for this layer.
     pub id: String,
@@ -35,24 +42,28 @@ pub struct ScatterLayerDef {
 
 /// Kind definition.
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Reflect)]
 pub struct ScatterKindDef {
     /// Unique identifier for this kind.
     pub id: String,
     /// Field graph specification for this kind.
+    ///
+    /// This remains serialized through serde/RON, but is skipped by Bevy reflection because the
+    /// core `map_scatter` crate intentionally does not depend on Bevy.
+    #[reflect(ignore)]
     pub spec: FieldGraphSpec,
 }
 
 /// Selection strategy for layers.
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Reflect)]
 pub enum SelectionStrategyDef {
     WeightedRandom,
     HighestProbability,
 }
 
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Reflect)]
 pub enum ParentDef {
     Count(
         /// Number of parent centers to generate.
@@ -65,7 +76,7 @@ pub enum ParentDef {
 }
 
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Reflect)]
 pub enum SamplingDef {
     UniformRandom {
         /// Number of candidate points to generate.
@@ -272,34 +283,229 @@ impl AssetLoader for ScatterPlanAssetLoader {
         &["scatter"]
     }
 
-    fn load(
+    async fn load(
         &self,
         reader: &mut dyn Reader,
         _settings: &Self::Settings,
-        _context: &mut LoadContext,
-    ) -> impl ConditionalSendFuture<Output = Result<Self::Asset, Self::Error>> {
-        Box::pin(async move {
-            let mut bytes = Vec::new();
-            reader.read_to_end(&mut bytes).await?;
-            #[cfg(feature = "ron")]
-            {
-                let asset: ScatterPlanAsset =
-                    ron::de::from_bytes(&bytes).map_err(|e| anyhow::anyhow!(e))?;
-                Ok(asset)
-            }
-            #[cfg(not(feature = "ron"))]
-            {
-                let _ = bytes;
-                Err(anyhow::anyhow!(
-                    "bevy_map_scatter: enable the `ron` feature to load .scatter assets"
-                ))
-            }
-        })
+        _context: &mut LoadContext<'_>,
+    ) -> Result<Self::Asset, Self::Error> {
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes).await?;
+        #[cfg(feature = "ron")]
+        {
+            let asset: ScatterPlanAsset =
+                ron::de::from_bytes(&bytes).map_err(|e| anyhow::anyhow!(e))?;
+            Ok(asset)
+        }
+        #[cfg(not(feature = "ron"))]
+        {
+            let _ = bytes;
+            Err(anyhow::anyhow!(
+                "bevy_map_scatter: enable the `ron` feature to load .scatter assets"
+            ))
+        }
     }
 }
 
 impl FromWorld for ScatterPlanAssetLoader {
     fn from_world(_: &mut World) -> Self {
         ScatterPlanAssetLoader
+    }
+}
+
+/// Asset saver for [`ScatterPlanAsset`] RON files with `.scatter` extension.
+#[cfg(feature = "ron")]
+#[derive(Default, TypePath)]
+pub struct ScatterPlanAssetSaver;
+
+#[cfg(feature = "ron")]
+impl AssetSaver for ScatterPlanAssetSaver {
+    type Asset = ScatterPlanAsset;
+    type Settings = ();
+    type OutputLoader = ScatterPlanAssetLoader;
+    type Error = anyhow::Error;
+
+    async fn save(
+        &self,
+        writer: &mut Writer,
+        asset: SavedAsset<'_, '_, Self::Asset>,
+        _settings: &Self::Settings,
+        _asset_path: AssetPath<'_>,
+    ) -> Result<(), Self::Error> {
+        let ron = to_scatter_plan_ron(asset.get())?;
+        writer.write_all(ron.as_bytes()).await?;
+        Ok(())
+    }
+}
+
+#[cfg(feature = "ron")]
+fn to_scatter_plan_ron(asset: &ScatterPlanAsset) -> Result<String, ron::Error> {
+    let stable = SerializableScatterPlanAsset::from(asset);
+    let pretty = ron::ser::PrettyConfig::new()
+        .new_line("\n")
+        .indentor("  ")
+        .struct_names(false);
+    let mut ron = ron::ser::to_string_pretty(&stable, pretty)?;
+    ron.push('\n');
+    Ok(ron)
+}
+
+#[cfg(feature = "ron")]
+#[derive(Serialize)]
+struct SerializableScatterPlanAsset<'a> {
+    layers: Vec<SerializableScatterLayerDef<'a>>,
+}
+
+#[cfg(feature = "ron")]
+impl<'a> From<&'a ScatterPlanAsset> for SerializableScatterPlanAsset<'a> {
+    fn from(asset: &'a ScatterPlanAsset) -> Self {
+        Self {
+            layers: asset.layers.iter().map(Into::into).collect(),
+        }
+    }
+}
+
+#[cfg(feature = "ron")]
+#[derive(Serialize)]
+struct SerializableScatterLayerDef<'a> {
+    id: &'a str,
+    kinds: Vec<SerializableScatterKindDef<'a>>,
+    sampling: &'a SamplingDef,
+    overlay_mask_size_px: &'a Option<(u32, u32)>,
+    overlay_brush_radius_px: &'a Option<i32>,
+    selection_strategy: &'a SelectionStrategyDef,
+}
+
+#[cfg(feature = "ron")]
+impl<'a> From<&'a ScatterLayerDef> for SerializableScatterLayerDef<'a> {
+    fn from(layer: &'a ScatterLayerDef) -> Self {
+        Self {
+            id: &layer.id,
+            kinds: layer.kinds.iter().map(Into::into).collect(),
+            sampling: &layer.sampling,
+            overlay_mask_size_px: &layer.overlay_mask_size_px,
+            overlay_brush_radius_px: &layer.overlay_brush_radius_px,
+            selection_strategy: &layer.selection_strategy,
+        }
+    }
+}
+
+#[cfg(feature = "ron")]
+#[derive(Serialize)]
+struct SerializableScatterKindDef<'a> {
+    id: &'a str,
+    spec: SerializableFieldGraphSpec<'a>,
+}
+
+#[cfg(feature = "ron")]
+impl<'a> From<&'a ScatterKindDef> for SerializableScatterKindDef<'a> {
+    fn from(kind: &'a ScatterKindDef) -> Self {
+        Self {
+            id: &kind.id,
+            spec: SerializableFieldGraphSpec::from(&kind.spec),
+        }
+    }
+}
+
+#[cfg(feature = "ron")]
+#[derive(Serialize)]
+struct SerializableFieldGraphSpec<'a> {
+    nodes: BTreeMap<&'a str, &'a NodeSpec>,
+    semantics: BTreeMap<&'a str, &'a FieldSemantics>,
+}
+
+#[cfg(feature = "ron")]
+impl<'a> From<&'a FieldGraphSpec> for SerializableFieldGraphSpec<'a> {
+    fn from(spec: &'a FieldGraphSpec) -> Self {
+        Self {
+            nodes: spec
+                .nodes
+                .iter()
+                .map(|(id, node)| (id.as_str(), node))
+                .collect(),
+            semantics: spec
+                .semantics
+                .iter()
+                .map(|(id, semantics)| (id.as_str(), semantics))
+                .collect(),
+        }
+    }
+}
+
+#[cfg(all(test, feature = "ron"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn serializes_simple_scatter_plan_asset_as_readable_ron() {
+        let asset = simple_plan_asset();
+
+        let ron = to_scatter_plan_ron(&asset).expect("scatter plan should serialize");
+
+        assert!(ron.contains("layers"));
+        assert!(ron.contains("JitterGrid"));
+        assert!(ron.contains("\"probability\""));
+        assert!(ron.ends_with('\n'));
+    }
+
+    #[test]
+    fn serialized_scatter_plan_asset_loads_through_ron_parser() {
+        let asset = simple_plan_asset();
+        let ron = to_scatter_plan_ron(&asset).expect("scatter plan should serialize");
+
+        let parsed: ScatterPlanAsset =
+            ron::de::from_str(&ron).expect("serialized plan should parse through RON");
+
+        assert_eq!(parsed.layers.len(), 1);
+        let layer = &parsed.layers[0];
+        assert_eq!(layer.id, "dots");
+        assert_eq!(layer.kinds.len(), 1);
+        assert_eq!(layer.kinds[0].id, "dot");
+        assert!(matches!(
+            layer.sampling,
+            SamplingDef::JitterGrid {
+                jitter: 1.0,
+                cell_size: 1.0
+            }
+        ));
+        assert!(matches!(
+            layer.kinds[0].spec.semantics.get("probability"),
+            Some(FieldSemantics::Probability)
+        ));
+        assert!(matches!(
+            layer.kinds[0].spec.nodes.get("probability"),
+            Some(NodeSpec::Constant { .. })
+        ));
+    }
+
+    #[test]
+    fn scatter_plan_asset_saver_type_is_available_with_ron_feature() {
+        let _saver = ScatterPlanAssetSaver;
+    }
+
+    fn simple_plan_asset() -> ScatterPlanAsset {
+        let mut spec = FieldGraphSpec::default();
+        spec.add_with_semantics(
+            "probability",
+            NodeSpec::constant(1.0),
+            FieldSemantics::Probability,
+        );
+
+        ScatterPlanAsset {
+            layers: vec![ScatterLayerDef {
+                id: "dots".to_string(),
+                kinds: vec![ScatterKindDef {
+                    id: "dot".to_string(),
+                    spec,
+                }],
+                sampling: SamplingDef::JitterGrid {
+                    jitter: 1.0,
+                    cell_size: 1.0,
+                },
+                overlay_mask_size_px: None,
+                overlay_brush_radius_px: None,
+                selection_strategy: SelectionStrategyDef::WeightedRandom,
+            }],
+        }
     }
 }

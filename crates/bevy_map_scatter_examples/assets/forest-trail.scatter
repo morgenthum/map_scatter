@@ -1,0 +1,956 @@
+(
+  layers: [
+    (
+      id: "canopy",
+      kinds: [
+        (
+          id: "tree",
+          spec: (
+            nodes: {
+              "forest": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: B,
+                ),
+              ),
+              "path": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: R,
+                ),
+              ),
+              "not_path": Invert(
+                inputs: ["path"],
+              ),
+              "clear_forest": Mul(
+                inputs: ["forest", "not_path"],
+              ),
+              "probability": Scale(
+                inputs: ["clear_forest"],
+                params: (
+                  factor: 1.0,
+                ),
+              ),
+            },
+            semantics: {
+              "probability": Probability,
+            },
+          ),
+        ),
+        (
+          id: "pine",
+          spec: (
+            nodes: {
+              "forest": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: B,
+                ),
+              ),
+              "path": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: R,
+                ),
+              ),
+              "not_path": Invert(
+                inputs: ["path"],
+              ),
+              "clear_forest": Mul(
+                inputs: ["forest", "not_path"],
+              ),
+              "probability": Scale(
+                inputs: ["clear_forest"],
+                params: (
+                  factor: 0.82,
+                ),
+              ),
+            },
+            semantics: {
+              "probability": Probability,
+            },
+          ),
+        ),
+        (
+          id: "twisted_tree",
+          spec: (
+            nodes: {
+              "forest": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: B,
+                ),
+              ),
+              "path": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: R,
+                ),
+              ),
+              "not_path": Invert(
+                inputs: ["path"],
+              ),
+              "clear_forest": Mul(
+                inputs: ["forest", "not_path"],
+              ),
+              "probability": Scale(
+                inputs: ["clear_forest"],
+                params: (
+                  factor: 0.42,
+                ),
+              ),
+            },
+            semantics: {
+              "probability": Probability,
+            },
+          ),
+        ),
+      ],
+      sampling: PoissonDisk(
+        radius: 13.5,
+      ),
+      overlay_mask_size_px: Some((256, 256)),
+      overlay_brush_radius_px: Some(7),
+      selection_strategy: WeightedRandom,
+    ),
+    (
+      id: "understory",
+      kinds: [
+        (
+          id: "bush",
+          spec: (
+            nodes: {
+              "edge": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: G,
+                ),
+              ),
+              "forest": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: B,
+                ),
+              ),
+              "canopy": Texture(
+                params: (
+                  texture_id: "mask_canopy",
+                  channel: R,
+                ),
+              ),
+              "path": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: R,
+                ),
+              ),
+              "not_path": Invert(
+                inputs: ["path"],
+              ),
+              "edge_bias": Scale(
+                inputs: ["edge"],
+                params: (
+                  factor: 0.78,
+                ),
+              ),
+              "forest_bias": Scale(
+                inputs: ["forest"],
+                params: (
+                  factor: 0.55,
+                ),
+              ),
+              "shade_bias": Scale(
+                inputs: ["canopy"],
+                params: (
+                  factor: 0.48,
+                ),
+              ),
+              "density": Add(
+                inputs: ["edge_bias", "forest_bias", "shade_bias"],
+              ),
+              "clear_density": Mul(
+                inputs: ["density", "not_path"],
+              ),
+              "probability": Clamp(
+                inputs: ["clear_density"],
+                params: (
+                  min: 0.0,
+                  max: 1.0,
+                ),
+              ),
+            },
+            semantics: {
+              "probability": Probability,
+            },
+          ),
+        ),
+        (
+          id: "fern",
+          spec: (
+            nodes: {
+              "edge": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: G,
+                ),
+              ),
+              "forest": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: B,
+                ),
+              ),
+              "canopy": Texture(
+                params: (
+                  texture_id: "mask_canopy",
+                  channel: R,
+                ),
+              ),
+              "path": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: R,
+                ),
+              ),
+              "not_path": Invert(
+                inputs: ["path"],
+              ),
+              "edge_bias": Scale(
+                inputs: ["edge"],
+                params: (
+                  factor: 0.48,
+                ),
+              ),
+              "forest_bias": Scale(
+                inputs: ["forest"],
+                params: (
+                  factor: 0.58,
+                ),
+              ),
+              "shade_bias": Scale(
+                inputs: ["canopy"],
+                params: (
+                  factor: 0.65,
+                ),
+              ),
+              "density": Add(
+                inputs: ["edge_bias", "forest_bias", "shade_bias"],
+              ),
+              "clear_density": Mul(
+                inputs: ["density", "not_path"],
+              ),
+              "probability": Clamp(
+                inputs: ["clear_density"],
+                params: (
+                  min: 0.0,
+                  max: 1.0,
+                ),
+              ),
+            },
+            semantics: {
+              "probability": Probability,
+            },
+          ),
+        ),
+        (
+          id: "plant",
+          spec: (
+            nodes: {
+              "edge": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: G,
+                ),
+              ),
+              "forest": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: B,
+                ),
+              ),
+              "canopy": Texture(
+                params: (
+                  texture_id: "mask_canopy",
+                  channel: R,
+                ),
+              ),
+              "path": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: R,
+                ),
+              ),
+              "not_path": Invert(
+                inputs: ["path"],
+              ),
+              "edge_bias": Scale(
+                inputs: ["edge"],
+                params: (
+                  factor: 0.42,
+                ),
+              ),
+              "forest_bias": Scale(
+                inputs: ["forest"],
+                params: (
+                  factor: 0.52,
+                ),
+              ),
+              "shade_bias": Scale(
+                inputs: ["canopy"],
+                params: (
+                  factor: 0.54,
+                ),
+              ),
+              "density": Add(
+                inputs: ["edge_bias", "forest_bias", "shade_bias"],
+              ),
+              "clear_density": Mul(
+                inputs: ["density", "not_path"],
+              ),
+              "probability": Clamp(
+                inputs: ["clear_density"],
+                params: (
+                  min: 0.0,
+                  max: 1.0,
+                ),
+              ),
+            },
+            semantics: {
+              "probability": Probability,
+            },
+          ),
+        ),
+        (
+          id: "plant_big",
+          spec: (
+            nodes: {
+              "edge": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: G,
+                ),
+              ),
+              "forest": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: B,
+                ),
+              ),
+              "canopy": Texture(
+                params: (
+                  texture_id: "mask_canopy",
+                  channel: R,
+                ),
+              ),
+              "path": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: R,
+                ),
+              ),
+              "not_path": Invert(
+                inputs: ["path"],
+              ),
+              "edge_bias": Scale(
+                inputs: ["edge"],
+                params: (
+                  factor: 0.34,
+                ),
+              ),
+              "forest_bias": Scale(
+                inputs: ["forest"],
+                params: (
+                  factor: 0.44,
+                ),
+              ),
+              "shade_bias": Scale(
+                inputs: ["canopy"],
+                params: (
+                  factor: 0.42,
+                ),
+              ),
+              "density": Add(
+                inputs: ["edge_bias", "forest_bias", "shade_bias"],
+              ),
+              "clear_density": Mul(
+                inputs: ["density", "not_path"],
+              ),
+              "probability": Clamp(
+                inputs: ["clear_density"],
+                params: (
+                  min: 0.0,
+                  max: 1.0,
+                ),
+              ),
+            },
+            semantics: {
+              "probability": Probability,
+            },
+          ),
+        ),
+      ],
+      sampling: ClusteredNeymanScott(
+        parents: Density(0.00042),
+        mean_children: 6.2,
+        radius: 23.0,
+        clamp_inside: true,
+      ),
+      overlay_mask_size_px: None,
+      overlay_brush_radius_px: None,
+      selection_strategy: WeightedRandom,
+    ),
+    (
+      id: "groundcover",
+      kinds: [
+        (
+          id: "fern",
+          spec: (
+            nodes: {
+              "edge": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: G,
+                ),
+              ),
+              "forest": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: B,
+                ),
+              ),
+              "canopy": Texture(
+                params: (
+                  texture_id: "mask_canopy",
+                  channel: R,
+                ),
+              ),
+              "path": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: R,
+                ),
+              ),
+              "not_path": Invert(
+                inputs: ["path"],
+              ),
+              "road_clear": SmoothStep(
+                inputs: ["not_path"],
+                params: (
+                  edge0: 0.70,
+                  edge1: 0.95,
+                ),
+              ),
+              "edge_bias": Scale(
+                inputs: ["edge"],
+                params: (
+                  factor: 0.78,
+                ),
+              ),
+              "forest_bias": Scale(
+                inputs: ["forest"],
+                params: (
+                  factor: 0.72,
+                ),
+              ),
+              "shade_bias": Scale(
+                inputs: ["canopy"],
+                params: (
+                  factor: 0.55,
+                ),
+              ),
+              "density": Add(
+                inputs: ["edge_bias", "forest_bias", "shade_bias"],
+              ),
+              "clear_density": Mul(
+                inputs: ["density", "road_clear"],
+              ),
+              "probability": Clamp(
+                inputs: ["clear_density"],
+                params: (
+                  min: 0.0,
+                  max: 1.0,
+                ),
+              ),
+            },
+            semantics: {
+              "probability": Probability,
+            },
+          ),
+        ),
+        (
+          id: "plant",
+          spec: (
+            nodes: {
+              "edge": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: G,
+                ),
+              ),
+              "forest": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: B,
+                ),
+              ),
+              "canopy": Texture(
+                params: (
+                  texture_id: "mask_canopy",
+                  channel: R,
+                ),
+              ),
+              "path": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: R,
+                ),
+              ),
+              "not_path": Invert(
+                inputs: ["path"],
+              ),
+              "road_clear": SmoothStep(
+                inputs: ["not_path"],
+                params: (
+                  edge0: 0.70,
+                  edge1: 0.95,
+                ),
+              ),
+              "edge_bias": Scale(
+                inputs: ["edge"],
+                params: (
+                  factor: 0.46,
+                ),
+              ),
+              "forest_bias": Scale(
+                inputs: ["forest"],
+                params: (
+                  factor: 0.50,
+                ),
+              ),
+              "shade_bias": Scale(
+                inputs: ["canopy"],
+                params: (
+                  factor: 0.34,
+                ),
+              ),
+              "density": Add(
+                inputs: ["edge_bias", "forest_bias", "shade_bias"],
+              ),
+              "clear_density": Mul(
+                inputs: ["density", "road_clear"],
+              ),
+              "probability": Clamp(
+                inputs: ["clear_density"],
+                params: (
+                  min: 0.0,
+                  max: 1.0,
+                ),
+              ),
+            },
+            semantics: {
+              "probability": Probability,
+            },
+          ),
+        ),
+        (
+          id: "clover",
+          spec: (
+            nodes: {
+              "edge": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: G,
+                ),
+              ),
+              "forest": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: B,
+                ),
+              ),
+              "canopy": Texture(
+                params: (
+                  texture_id: "mask_canopy",
+                  channel: R,
+                ),
+              ),
+              "path": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: R,
+                ),
+              ),
+              "not_path": Invert(
+                inputs: ["path"],
+              ),
+              "road_clear": SmoothStep(
+                inputs: ["not_path"],
+                params: (
+                  edge0: 0.72,
+                  edge1: 0.96,
+                ),
+              ),
+              "edge_bias": Scale(
+                inputs: ["edge"],
+                params: (
+                  factor: 0.88,
+                ),
+              ),
+              "forest_bias": Scale(
+                inputs: ["forest"],
+                params: (
+                  factor: 0.68,
+                ),
+              ),
+              "shade_bias": Scale(
+                inputs: ["canopy"],
+                params: (
+                  factor: 0.30,
+                ),
+              ),
+              "density": Add(
+                inputs: ["edge_bias", "forest_bias", "shade_bias"],
+              ),
+              "clear_density": Mul(
+                inputs: ["density", "road_clear"],
+              ),
+              "probability": Clamp(
+                inputs: ["clear_density"],
+                params: (
+                  min: 0.0,
+                  max: 1.0,
+                ),
+              ),
+            },
+            semantics: {
+              "probability": Probability,
+            },
+          ),
+        ),
+        (
+          id: "grass",
+          spec: (
+            nodes: {
+              "edge": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: G,
+                ),
+              ),
+              "forest": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: B,
+                ),
+              ),
+              "path": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: R,
+                ),
+              ),
+              "not_path": Invert(
+                inputs: ["path"],
+              ),
+              "road_clear": SmoothStep(
+                inputs: ["not_path"],
+                params: (
+                  edge0: 0.70,
+                  edge1: 0.95,
+                ),
+              ),
+              "density": Max(
+                inputs: ["edge", "forest"],
+              ),
+              "clear_density": Mul(
+                inputs: ["density", "road_clear"],
+              ),
+              "probability": Scale(
+                inputs: ["clear_density"],
+                params: (
+                  factor: 0.90,
+                ),
+              ),
+            },
+            semantics: {
+              "probability": Probability,
+            },
+          ),
+        ),
+      ],
+      sampling: JitterGrid(
+        jitter: 0.92,
+        cell_size: 7.0,
+      ),
+      overlay_mask_size_px: None,
+      overlay_brush_radius_px: None,
+      selection_strategy: WeightedRandom,
+    ),
+    (
+      id: "rocks",
+      kinds: [
+        (
+          id: "rock",
+          spec: (
+            nodes: {
+              "edge": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: G,
+                ),
+              ),
+              "forest": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: B,
+                ),
+              ),
+              "path": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: R,
+                ),
+              ),
+              "not_path": Invert(
+                inputs: ["path"],
+              ),
+              "road_clear": SmoothStep(
+                inputs: ["not_path"],
+                params: (
+                  edge0: 0.76,
+                  edge1: 0.98,
+                ),
+              ),
+              "edge_bias": Scale(
+                inputs: ["edge"],
+                params: (
+                  factor: 0.70,
+                ),
+              ),
+              "forest_bias": Scale(
+                inputs: ["forest"],
+                params: (
+                  factor: 0.42,
+                ),
+              ),
+              "density": Max(
+                inputs: ["edge_bias", "forest_bias"],
+              ),
+              "clear_density": Mul(
+                inputs: ["density", "road_clear"],
+              ),
+              "probability": Clamp(
+                inputs: ["clear_density"],
+                params: (
+                  min: 0.0,
+                  max: 1.0,
+                ),
+              ),
+            },
+            semantics: {
+              "probability": Probability,
+            },
+          ),
+        ),
+      ],
+      sampling: PoissonDisk(
+        radius: 18.0,
+      ),
+      overlay_mask_size_px: None,
+      overlay_brush_radius_px: None,
+      selection_strategy: WeightedRandom,
+    ),
+    (
+      id: "flowers",
+      kinds: [
+        (
+          id: "flower",
+          spec: (
+            nodes: {
+              "edge": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: G,
+                ),
+              ),
+              "damp": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: A,
+                ),
+              ),
+              "dry": Invert(
+                inputs: ["damp"],
+              ),
+              "path": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: R,
+                ),
+              ),
+              "not_path": Invert(
+                inputs: ["path"],
+              ),
+              "edge_dry": Mul(
+                inputs: ["edge", "dry", "not_path"],
+              ),
+              "probability": Scale(
+                inputs: ["edge_dry"],
+                params: (
+                  factor: 0.95,
+                ),
+              ),
+            },
+            semantics: {
+              "probability": Probability,
+            },
+          ),
+        ),
+      ],
+      sampling: ClusteredNeymanScott(
+        parents: Density(0.00034),
+        mean_children: 8.0,
+        radius: 18.0,
+        clamp_inside: true,
+      ),
+      overlay_mask_size_px: None,
+      overlay_brush_radius_px: None,
+      selection_strategy: WeightedRandom,
+    ),
+    (
+      id: "mushrooms",
+      kinds: [
+        (
+          id: "mushroom",
+          spec: (
+            nodes: {
+              "forest": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: B,
+                ),
+              ),
+              "damp": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: A,
+                ),
+              ),
+              "canopy": Texture(
+                params: (
+                  texture_id: "mask_canopy",
+                  channel: R,
+                ),
+              ),
+              "path": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: R,
+                ),
+              ),
+              "not_path": Invert(
+                inputs: ["path"],
+              ),
+              "shade": SmoothStep(
+                inputs: ["canopy"],
+                params: (
+                  edge0: 0.08,
+                  edge1: 0.74,
+                ),
+              ),
+              "damp_shade": Mul(
+                inputs: ["forest", "damp", "shade", "not_path"],
+              ),
+              "probability": Scale(
+                inputs: ["damp_shade"],
+                params: (
+                  factor: 1.0,
+                ),
+              ),
+            },
+            semantics: {
+              "probability": Probability,
+            },
+          ),
+        ),
+      ],
+      sampling: ClusteredNeymanScott(
+        parents: Density(0.00036),
+        mean_children: 6.2,
+        radius: 13.0,
+        clamp_inside: true,
+      ),
+      overlay_mask_size_px: None,
+      overlay_brush_radius_px: None,
+      selection_strategy: WeightedRandom,
+    ),
+    (
+      id: "grass",
+      kinds: [
+        (
+          id: "grass",
+          spec: (
+            nodes: {
+              "edge": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: G,
+                ),
+              ),
+              "forest": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: B,
+                ),
+              ),
+              "path": Texture(
+                params: (
+                  texture_id: "trail",
+                  channel: R,
+                ),
+              ),
+              "not_path": Invert(
+                inputs: ["path"],
+              ),
+              "edge_bias": Scale(
+                inputs: ["edge"],
+                params: (
+                  factor: 0.95,
+                ),
+              ),
+              "forest_bias": Scale(
+                inputs: ["forest"],
+                params: (
+                  factor: 0.70,
+                ),
+              ),
+              "density": Max(
+                inputs: ["edge_bias", "forest_bias"],
+              ),
+              "clear_density": Mul(
+                inputs: ["density", "not_path"],
+              ),
+              "probability": Clamp(
+                inputs: ["clear_density"],
+                params: (
+                  min: 0.0,
+                  max: 1.0,
+                ),
+              ),
+            },
+            semantics: {
+              "probability": Probability,
+            },
+          ),
+        ),
+      ],
+      sampling: JitterGrid(
+        jitter: 0.94,
+        cell_size: 10.5,
+      ),
+      overlay_mask_size_px: None,
+      overlay_brush_radius_px: None,
+      selection_strategy: WeightedRandom,
+    ),
+  ],
+)

@@ -6,8 +6,8 @@
 
 ```toml
 [dependencies]
-bevy = "0.18"
-bevy_map_scatter = "0.4"
+bevy = "0.19"
+bevy_map_scatter = "0.5"
 ```
 
 The plugin enables `serde` and `ron` by default so you can author `*.scatter` assets.
@@ -131,6 +131,12 @@ fn register_textures(
 
 If the source image changes, create a new `ImageTexture` snapshot and re-register it.
 
+Use `ImageTexture::try_from_image` when tooling needs to distinguish unsupported formats, missing CPU pixel data, invalid dimensions, invalid domain extents, or unexpected buffer lengths. `ImageTexture::from_image` remains a compact `Option` wrapper for simple cases.
+
+## Saving edited plans
+
+Editor and tooling workflows can save modified `ScatterPlanAsset` values back to `.scatter` RON with `ScatterPlanAssetSaver` and Bevy's `save_using_saver` API. This saver is available when the default `ron` feature is enabled.
+
 ## Streaming (optional)
 
 For large or moving worlds, enable chunked streaming around an anchor entity:
@@ -145,6 +151,22 @@ For large or moving worlds, enable chunked streaming around an anchor entity:
 - Keep domain sizes consistent with texture mappings.
 - Use overlay masks to prevent overlap between layers.
 - Inspect `ScatterMessage` events for diagnostics.
+- Request entities own in-flight scatter jobs. Despawning the request entity cancels unfinished work and cancelled jobs do not emit `ScatterFinished`.
+
+## Migration from Bevy 0.18
+
+For `bevy_map_scatter` 0.5, use Bevy 0.19 and keep `map_scatter` on 0.4. Requests and completions use Bevy 0.19 `EntityEvent` observers (`Commands::trigger`, `On<ScatterFinished>`), diagnostics use messages (`MessageReader<ScatterMessage>`), reflected scatter asset types include `Handle<ScatterPlanAsset>`, and Bevy 0.19 BSN should be treated as code-driven upstream functionality rather than `.bsn` asset loading provided by this crate.
+
+## Local checks
+
+```bash
+cargo fmt --all -- --check
+cargo check --workspace --all-targets
+cargo test --workspace
+cargo check -p bevy_map_scatter --no-default-features
+cargo check -p bevy_map_scatter --all-features
+cargo check -p bevy_map_scatter_examples --bins
+```
 
 ## Examples
 

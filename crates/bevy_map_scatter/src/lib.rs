@@ -3,9 +3,11 @@
 
 use std::sync::Arc;
 
+#[cfg(feature = "ron")]
+pub use assets::ScatterPlanAssetSaver;
 pub use assets::{
-    SamplingDef, ScatterKindDef, ScatterLayerDef, ScatterPlanAsset, ScatterPlanAssetLoader,
-    SelectionStrategyDef,
+    ParentDef, SamplingDef, ScatterKindDef, ScatterLayerDef, ScatterPlanAsset,
+    ScatterPlanAssetLoader, SelectionStrategyDef,
 };
 use bevy::prelude::*;
 use bevy::tasks::{block_on, AsyncComputeTaskPool, Task};
@@ -17,7 +19,7 @@ pub use streaming::{
     MapScatterStreamingPlugin, ScatterStreamChunk, ScatterStreamChunks, ScatterStreamPlaced,
     ScatterStreamPlacement, ScatterStreamSettings,
 };
-pub use textures::ImageTexture;
+pub use textures::{ImageTexture, ImageTextureError};
 
 mod assets;
 mod events;
@@ -28,6 +30,8 @@ mod textures;
 pub mod prelude {
     pub use map_scatter::prelude::*;
 
+    #[cfg(feature = "ron")]
+    pub use crate::assets::ScatterPlanAssetSaver;
     pub use crate::assets::{
         ParentDef, SamplingDef, ScatterKindDef, ScatterLayerDef, ScatterPlanAsset,
         ScatterPlanAssetLoader, SelectionStrategyDef,
@@ -39,14 +43,23 @@ pub mod prelude {
         MapScatterStreamingPlugin, ScatterStreamChunk, ScatterStreamChunks, ScatterStreamPlaced,
         ScatterStreamPlacement, ScatterStreamSettings,
     };
-    pub use crate::textures::ImageTexture;
+    pub use crate::textures::{ImageTexture, ImageTextureError};
     pub use crate::{MapScatterPlugin, ScatterFinished, ScatterRequest, ScatterTextureRegistry};
 }
 
-/// Bevy plugin providing assets, resources, message types, and systems.
+/// Bevy plugin providing scatter assets, resources, messages, systems, and observers.
+///
+/// Requests are sent with [`Commands::trigger`] using [`ScatterRequest`]. Completed jobs trigger
+/// [`ScatterFinished`], while runner diagnostics are forwarded through [`Messages<ScatterMessage>`].
+///
+/// Scatter jobs are owned by their request entity. Despawning that entity before the job finishes
+/// drops the underlying [`Task`], which cancels the work rather than detaching it.
 pub struct MapScatterPlugin;
 
 /// Shared texture registry (read-only) used by all runs.
+///
+/// In Bevy 0.19, resources are stored as singleton components internally. This type is used only
+/// as a resource by the plugin; plugin queries remain narrowed to their own components.
 /// Register your textures at startup or via custom systems.
 #[derive(Resource, Clone)]
 pub struct ScatterTextureRegistry(
@@ -61,6 +74,9 @@ impl Default for ScatterTextureRegistry {
 }
 
 /// Shared field program cache used by async jobs.
+///
+/// Kept private so it cannot be confused with a user-facing component now that Bevy resources are
+/// also ECS components internally.
 #[derive(Resource, Clone)]
 struct ScatterCache(pub Arc<FieldProgramCache>);
 
@@ -71,6 +87,10 @@ impl Default for ScatterCache {
 }
 
 /// A request to run a scatter plan (by asset handle) with a configuration and RNG seed.
+///
+/// The request entity owns the spawned scatter job. If that entity is despawned before completion,
+/// the job is cancelled by dropping its [`Task`]. Cancelled jobs do not trigger
+/// [`ScatterFinished`].
 #[non_exhaustive]
 #[derive(EntityEvent)]
 pub struct ScatterRequest {
@@ -101,13 +121,20 @@ impl ScatterRequest {
 }
 
 /// Component holding an async scatter job task.
-/// This is added to entities with a [`ScatterRequest`] when a job is spawned.
+///
+/// This is added to entities with a [`ScatterRequest`] when a job is spawned. The component keeps
+/// the task alive while the request entity exists. Removing the component or despawning the entity
+/// drops the task and cancels unfinished work.
 #[derive(Component)]
 struct ScatterJob {
     pub task: Option<Task<RunResult>>,
 }
 
 /// [`EntityEvent`] triggered when a scatter run has finished.
+///
+/// This is emitted only for jobs that complete and are collected by `MapScatterPlugin`. Jobs
+/// cancelled by removing the internal job component or despawning the request entity do not emit a
+/// cancellation event.
 #[non_exhaustive]
 #[derive(EntityEvent, Clone)]
 pub struct ScatterFinished {
@@ -120,6 +147,13 @@ pub struct ScatterFinished {
 impl Plugin for MapScatterPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ScatterMessage>()
+            .register_type::<ScatterPlanAsset>()
+            .register_type::<ScatterLayerDef>()
+            .register_type::<ScatterKindDef>()
+            .register_type::<SelectionStrategyDef>()
+            .register_type::<ParentDef>()
+            .register_type::<SamplingDef>()
+            .register_type::<Handle<ScatterPlanAsset>>()
             .init_asset::<ScatterPlanAsset>()
             .init_asset_loader::<ScatterPlanAssetLoader>()
             .init_resource::<ScatterBusConfig>()
@@ -194,24 +228,174 @@ fn spawn_scatter_job(
 
 fn poll_scatter_jobs(mut commands: Commands, mut job_query: Query<(Entity, &mut ScatterJob)>) {
     for (entity, mut job) in job_query.iter_mut() {
-        if let Some(task) = job.task.take() {
-            if task.is_finished() {
-                let result = block_on(task);
-
-                // Remove job component when done.
-                commands.entity(entity).remove::<ScatterJob>();
-
-                // Trigger finished `EntityEvent`.
-                commands.trigger(ScatterFinished { entity, result });
-            } else {
-                job.task = Some(task);
-            }
+        let Some(task) = job.task.as_ref() else {
+            continue;
+        };
+        if !task.is_finished() {
+            continue;
         }
+
+        let task = job.task.take().expect("finished scatter task should exist");
+        let result = block_on(task);
+
+        // Remove job component when done.
+        commands.entity(entity).remove::<ScatterJob>();
+
+        // Trigger finished `EntityEvent`.
+        commands.trigger(ScatterFinished { entity, result });
     }
 }
 
 fn drain_scatter_messages(bus: Res<ScatterBus>, mut messages: ResMut<Messages<ScatterMessage>>) {
     while let Ok(message) = bus.receiver().try_recv() {
         messages.write(message);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::any::TypeId;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    use bevy::asset::{AssetPlugin, ReflectAsset, ReflectHandle};
+    use bevy::ecs::reflect::ReflectComponent;
+    use bevy::tasks::{TaskPool, TaskPoolBuilder};
+
+    use super::*;
+
+    #[derive(Resource, Default)]
+    struct ObservedFinished {
+        count: usize,
+        entity: Option<Entity>,
+        result: Option<RunResult>,
+    }
+
+    #[test]
+    fn plugins_register_bevy_facing_reflected_types() {
+        let mut app = App::new();
+        app.add_plugins(AssetPlugin::default())
+            .add_plugins((MapScatterPlugin, MapScatterStreamingPlugin));
+
+        let registry = app.world().resource::<AppTypeRegistry>().read();
+
+        assert_registered::<ScatterPlanAsset>(&registry);
+        assert_registered::<ScatterLayerDef>(&registry);
+        assert_registered::<ScatterKindDef>(&registry);
+        assert_registered::<SelectionStrategyDef>(&registry);
+        assert_registered::<ParentDef>(&registry);
+        assert_registered::<SamplingDef>(&registry);
+        assert_registered::<Handle<ScatterPlanAsset>>(&registry);
+        assert_registered::<ScatterStreamSettings>(&registry);
+        assert_registered::<ScatterStreamChunks>(&registry);
+        assert_registered::<ScatterStreamChunk>(&registry);
+        assert_registered::<ScatterStreamPlacement>(&registry);
+
+        let asset_registration = registry
+            .get(TypeId::of::<ScatterPlanAsset>())
+            .expect("ScatterPlanAsset should be registered");
+        assert!(asset_registration.data::<ReflectAsset>().is_some());
+
+        let handle_registration = registry
+            .get(TypeId::of::<Handle<ScatterPlanAsset>>())
+            .expect("Handle<ScatterPlanAsset> should be registered");
+        assert!(handle_registration.data::<ReflectHandle>().is_some());
+
+        for type_id in [
+            TypeId::of::<ScatterStreamSettings>(),
+            TypeId::of::<ScatterStreamChunks>(),
+            TypeId::of::<ScatterStreamChunk>(),
+            TypeId::of::<ScatterStreamPlacement>(),
+        ] {
+            let registration = registry.get(type_id).expect("type should be registered");
+            assert!(registration.data::<ReflectComponent>().is_some());
+        }
+    }
+
+    #[test]
+    fn unfinished_scatter_job_remains_after_polling() {
+        let pool = test_pool();
+        let mut app = app_with_polling();
+        let task = pool.spawn(async { std::future::pending::<RunResult>().await });
+        let entity = app.world_mut().spawn(ScatterJob { task: Some(task) }).id();
+
+        app.update();
+
+        let job = app
+            .world()
+            .entity(entity)
+            .get::<ScatterJob>()
+            .expect("unfinished job should remain on the request entity");
+        assert!(job.task.is_some());
+        assert_eq!(app.world().resource::<ObservedFinished>().count, 0);
+    }
+
+    #[test]
+    fn finished_scatter_job_triggers_finished_event_and_removes_component() {
+        let pool = test_pool();
+        let mut app = app_with_polling();
+        let task = finished_task(&pool);
+        let entity = app.world_mut().spawn(ScatterJob { task: Some(task) }).id();
+
+        app.update();
+
+        assert!(app.world().entity(entity).get::<ScatterJob>().is_none());
+        let observed = app.world().resource::<ObservedFinished>();
+        assert_eq!(observed.count, 1);
+        assert_eq!(observed.entity, Some(entity));
+        assert!(observed.result.is_some());
+    }
+
+    #[test]
+    fn despawned_scatter_job_does_not_panic_or_emit_finished() {
+        let pool = test_pool();
+        let mut app = app_with_polling();
+        let task = pool.spawn(async { std::future::pending::<RunResult>().await });
+        let entity = app.world_mut().spawn(ScatterJob { task: Some(task) }).id();
+        app.world_mut().entity_mut(entity).despawn();
+
+        app.update();
+
+        assert!(app.world().get_entity(entity).is_err());
+        assert_eq!(app.world().resource::<ObservedFinished>().count, 0);
+    }
+
+    fn app_with_polling() -> App {
+        let mut app = App::new();
+        app.init_resource::<ObservedFinished>()
+            .add_systems(Update, poll_scatter_jobs)
+            .add_observer(record_finished);
+        app
+    }
+
+    fn record_finished(finished: On<ScatterFinished>, mut observed: ResMut<ObservedFinished>) {
+        observed.count += 1;
+        observed.entity = Some(finished.entity);
+        observed.result = Some(finished.result.clone());
+    }
+
+    fn test_pool() -> TaskPool {
+        TaskPoolBuilder::new().num_threads(1).build()
+    }
+
+    fn finished_task(pool: &TaskPool) -> Task<RunResult> {
+        let task = pool.spawn(async { RunResult::new() });
+        let timeout = Instant::now() + Duration::from_secs(5);
+        while !task.is_finished() {
+            assert!(
+                Instant::now() < timeout,
+                "test scatter task did not finish in time"
+            );
+            thread::yield_now();
+        }
+        task
+    }
+
+    fn assert_registered<T: 'static>(registry: &bevy::reflect::TypeRegistry) {
+        assert!(
+            registry.get(TypeId::of::<T>()).is_some(),
+            "{} should be registered",
+            std::any::type_name::<T>()
+        );
     }
 }

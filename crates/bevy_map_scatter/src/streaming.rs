@@ -1,8 +1,9 @@
 use std::collections::{HashMap, HashSet};
 
-use bevy::asset::AssetEvent;
+use bevy::asset::{AssetEvent, AssetId};
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
+use glam::Vec2 as ScatterVec2;
 use map_scatter::fieldgraph::ChunkId;
 use map_scatter::prelude::{seed_for_chunk, KindId, Placement, RunConfig};
 
@@ -10,7 +11,8 @@ use crate::{ScatterFinished, ScatterPlanAsset, ScatterRequest};
 
 /// Settings for streaming scatter chunks around an anchor entity.
 #[non_exhaustive]
-#[derive(Component, Clone)]
+#[derive(Component, Clone, Reflect)]
+#[reflect(Component)]
 pub struct ScatterStreamSettings {
     /// Scatter plan asset to execute per chunk.
     pub plan: Handle<ScatterPlanAsset>,
@@ -81,7 +83,8 @@ impl ScatterStreamSettings {
 
 /// Chunk tracking for streaming state on an anchor entity.
 #[non_exhaustive]
-#[derive(Component, Default)]
+#[derive(Component, Default, Reflect)]
+#[reflect(Component)]
 pub struct ScatterStreamChunks(
     /// Map from chunk id to spawned chunk entity.
     pub HashMap<IVec2, Entity>,
@@ -89,7 +92,8 @@ pub struct ScatterStreamChunks(
 
 /// Component added to each spawned chunk root.
 #[non_exhaustive]
-#[derive(Component, Debug, Clone)]
+#[derive(Component, Debug, Clone, Reflect)]
+#[reflect(Component)]
 pub struct ScatterStreamChunk {
     /// Anchor entity that owns this chunk.
     pub anchor: Entity,
@@ -101,7 +105,8 @@ pub struct ScatterStreamChunk {
 
 /// Component added to each spawned placement entity.
 #[non_exhaustive]
-#[derive(Component, Debug, Clone)]
+#[derive(Component, Debug, Clone, Reflect)]
+#[reflect(Component)]
 pub struct ScatterStreamPlacement {
     /// Kind identifier for this placement.
     pub kind_id: KindId,
@@ -124,11 +129,19 @@ pub struct ScatterStreamPlaced {
 }
 
 /// Plugin for streaming scatter chunks around anchor entities (requires [`crate::MapScatterPlugin`]).
+///
+/// The plugin reads `AssetEvent<ScatterPlanAsset>` with `MessageReader` and invalidates only chunks
+/// whose settings reference a modified or removed plan handle. All streaming queries are narrowed
+/// by explicit scatter components, so Bevy 0.19 resource entities are not matched.
 pub struct MapScatterStreamingPlugin;
 
 impl Plugin for MapScatterStreamingPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<AssetEvent<ScatterPlanAsset>>()
+            .register_type::<ScatterStreamSettings>()
+            .register_type::<ScatterStreamChunks>()
+            .register_type::<ScatterStreamChunk>()
+            .register_type::<ScatterStreamPlacement>()
             .add_systems(
                 PostUpdate,
                 update_streams.after(TransformSystems::Propagate),
@@ -148,16 +161,10 @@ fn update_streams(
         Option<&mut ScatterStreamChunks>,
     )>,
 ) {
-    let mut changed_plans = HashSet::new();
+    let mut invalidated_plans = HashSet::new();
     for event in plan_events.read() {
-        match *event {
-            AssetEvent::Added { id }
-            | AssetEvent::Modified { id }
-            | AssetEvent::Removed { id }
-            | AssetEvent::LoadedWithDependencies { id }
-            | AssetEvent::Unused { id } => {
-                changed_plans.insert(id);
-            }
+        if let Some(id) = invalidated_plan(*event) {
+            invalidated_plans.insert(id);
         }
     }
 
@@ -169,7 +176,7 @@ fn update_streams(
             continue;
         };
 
-        if settings.is_changed() || changed_plans.contains(&settings.plan.id()) {
+        if settings.is_changed() || invalidated_plans.contains(&settings.plan.id()) {
             for &entity in chunks.0.values() {
                 commands.entity(entity).despawn();
             }
@@ -233,8 +240,8 @@ fn update_streams(
             }
 
             let center = chunk_center(chunk_id, settings.chunk_size);
-            let config = RunConfig::new(settings.chunk_size)
-                .with_domain_center(center)
+            let config = RunConfig::new(to_scatter_vec2(settings.chunk_size))
+                .with_domain_center(to_scatter_vec2(center))
                 .with_chunk_extent(settings.chunk_extent)
                 .with_raster_cell_size(settings.raster_cell_size)
                 .with_grid_halo(settings.grid_halo);
@@ -252,6 +259,7 @@ fn update_streams(
                         center,
                     },
                     Transform::from_translation(center.extend(0.0)),
+                    Visibility::default(),
                 ))
                 .id();
 
@@ -269,6 +277,17 @@ fn update_streams(
     }
 }
 
+fn invalidated_plan(event: AssetEvent<ScatterPlanAsset>) -> Option<AssetId<ScatterPlanAsset>> {
+    match event {
+        AssetEvent::Modified { id } | AssetEvent::Removed { id } => Some(id),
+        // Added/LoadedWithDependencies only make the asset available; the normal Assets::get path
+        // handles initial spawning. Unused is a handle-lifetime signal, not content invalidation.
+        AssetEvent::Added { .. }
+        | AssetEvent::LoadedWithDependencies { .. }
+        | AssetEvent::Unused { .. } => None,
+    }
+}
+
 fn handle_scatter_finished(
     finished: On<ScatterFinished>,
     mut commands: Commands,
@@ -282,12 +301,13 @@ fn handle_scatter_finished(
     let mut placed_events = Vec::with_capacity(finished.result.placements.len());
     commands.entity(finished.entity).with_children(|parent| {
         for placement in &finished.result.placements {
-            let local = placement.position - center;
+            let world_position = to_bevy_vec2(placement.position);
+            let local = world_position - center;
             let entity = parent
                 .spawn((
                     ScatterStreamPlacement {
                         kind_id: placement.kind_id.clone(),
-                        world_position: placement.position,
+                        world_position,
                     },
                     Transform::from_translation(Vec3::new(local.x, local.y, 0.0)),
                 ))
@@ -316,13 +336,21 @@ fn chunk_center(id: IVec2, chunk_size: Vec2) -> Vec2 {
     Vec2::new(id.x as f32 * chunk_size.x, id.y as f32 * chunk_size.y)
 }
 
+fn to_scatter_vec2(value: Vec2) -> ScatterVec2 {
+    ScatterVec2::new(value.x, value.y)
+}
+
+fn to_bevy_vec2(value: ScatterVec2) -> Vec2 {
+    Vec2::new(value.x, value.y)
+}
+
 #[cfg(test)]
 mod tests {
     use bevy::prelude::*;
 
     use super::*;
 
-    fn setup_app() -> (App, Entity, Vec2) {
+    fn setup_app() -> (App, Entity, Handle<ScatterPlanAsset>, Vec2) {
         let mut app = App::new();
         app.add_message::<AssetEvent<ScatterPlanAsset>>();
         app.add_systems(
@@ -340,16 +368,16 @@ mod tests {
             .world_mut()
             .spawn((
                 GlobalTransform::default(),
-                ScatterStreamSettings::new(plan, chunk_size, view_radius, 1),
+                ScatterStreamSettings::new(plan.clone(), chunk_size, view_radius, 1),
             ))
             .id();
 
-        (app, anchor, chunk_size)
+        (app, anchor, plan, chunk_size)
     }
 
     #[test]
     fn spawns_initial_chunk_and_tracks_state() {
-        let (mut app, anchor, _chunk_size) = setup_app();
+        let (mut app, anchor, _plan, _chunk_size) = setup_app();
 
         app.update();
         assert!(app.world().get::<ScatterStreamChunks>(anchor).is_some());
@@ -372,7 +400,7 @@ mod tests {
 
     #[test]
     fn replaces_chunks_when_anchor_moves() {
-        let (mut app, anchor, chunk_size) = setup_app();
+        let (mut app, anchor, _plan, chunk_size) = setup_app();
 
         app.update();
         app.update();
@@ -398,6 +426,126 @@ mod tests {
             .get::<ScatterStreamChunk>(new_chunk_entity)
             .unwrap();
         assert_eq!(chunk.center, Vec2::new(chunk_size.x, 0.0));
+        assert!(!chunks.0.contains_key(&IVec2::ZERO));
         assert!(app.world().get_entity(old_chunk_entity).is_err());
+    }
+
+    #[test]
+    fn modified_asset_invalidates_only_matching_plan_chunks() {
+        let (mut app, first_anchor, first_plan, chunk_size) = setup_app();
+        let second_plan = app
+            .world_mut()
+            .resource_mut::<Assets<ScatterPlanAsset>>()
+            .add(ScatterPlanAsset { layers: Vec::new() });
+        let second_anchor = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from(Transform::from_translation(Vec3::new(
+                    chunk_size.x,
+                    0.0,
+                    0.0,
+                ))),
+                ScatterStreamSettings::new(second_plan.clone(), chunk_size, IVec2::ZERO, 2),
+            ))
+            .id();
+
+        app.update();
+        app.update();
+
+        let first_old_chunk = only_chunk_entity(app.world(), first_anchor);
+        let second_old_chunk = only_chunk_entity(app.world(), second_anchor);
+
+        write_plan_event(
+            &mut app,
+            AssetEvent::Modified {
+                id: first_plan.id(),
+            },
+        );
+        app.update();
+
+        let first_new_chunk = only_chunk_entity(app.world(), first_anchor);
+        let second_new_chunk = only_chunk_entity(app.world(), second_anchor);
+
+        assert_ne!(first_new_chunk, first_old_chunk);
+        assert_eq!(second_new_chunk, second_old_chunk);
+        assert!(app.world().get_entity(first_old_chunk).is_err());
+        assert!(app.world().get_entity(second_old_chunk).is_ok());
+    }
+
+    #[test]
+    fn removed_asset_despawns_matching_plan_chunks_without_stale_ids() {
+        let (mut app, anchor, plan, _chunk_size) = setup_app();
+
+        app.update();
+        app.update();
+
+        let old_chunk = only_chunk_entity(app.world(), anchor);
+        app.world_mut()
+            .resource_mut::<Assets<ScatterPlanAsset>>()
+            .remove(&plan);
+        write_plan_event(&mut app, AssetEvent::Removed { id: plan.id() });
+        app.update();
+
+        let chunks = app.world().get::<ScatterStreamChunks>(anchor).unwrap();
+        assert!(chunks.0.is_empty());
+        assert!(app.world().get_entity(old_chunk).is_err());
+    }
+
+    #[test]
+    fn max_new_chunks_per_frame_limits_spawn_work() {
+        let (mut app, anchor, _plan, _chunk_size) = setup_app();
+        let plan = app
+            .world()
+            .get::<ScatterStreamSettings>(anchor)
+            .unwrap()
+            .plan
+            .clone();
+        app.world_mut().entity_mut(anchor).insert(
+            ScatterStreamSettings::new(plan, Vec2::splat(10.0), IVec2::ONE, 1)
+                .with_max_new_chunks_per_frame(2),
+        );
+
+        app.update();
+        app.update();
+
+        let chunks = app.world().get::<ScatterStreamChunks>(anchor).unwrap();
+        assert_eq!(chunks.0.len(), 2);
+        assert!(chunks.0.contains_key(&IVec2::ZERO));
+
+        app.update();
+
+        let chunks = app.world().get::<ScatterStreamChunks>(anchor).unwrap();
+        assert_eq!(chunks.0.len(), 4);
+    }
+
+    #[test]
+    fn loaded_and_unused_asset_events_do_not_invalidate_existing_chunks() {
+        let (mut app, anchor, plan, _chunk_size) = setup_app();
+
+        app.update();
+        app.update();
+
+        let old_chunk = only_chunk_entity(app.world(), anchor);
+        write_plan_event(
+            &mut app,
+            AssetEvent::LoadedWithDependencies { id: plan.id() },
+        );
+        write_plan_event(&mut app, AssetEvent::Unused { id: plan.id() });
+        app.update();
+
+        assert_eq!(only_chunk_entity(app.world(), anchor), old_chunk);
+        assert!(app.world().get_entity(old_chunk).is_ok());
+    }
+
+    fn write_plan_event(app: &mut App, event: AssetEvent<ScatterPlanAsset>) {
+        app.world_mut()
+            .resource_mut::<Messages<AssetEvent<ScatterPlanAsset>>>()
+            .write(event);
+    }
+
+    fn only_chunk_entity(world: &World, anchor: Entity) -> Entity {
+        let chunks = world.get::<ScatterStreamChunks>(anchor).unwrap();
+        assert_eq!(chunks.0.len(), 1);
+        *chunks.0.values().next().unwrap()
     }
 }

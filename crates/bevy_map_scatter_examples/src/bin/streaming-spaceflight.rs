@@ -203,7 +203,7 @@ fn attach_space_visuals(
         return;
     };
 
-    let world = event.placement.position;
+    let world = Vec2::new(event.placement.position.x, event.placement.position.y);
     let depth = (hash01(hash_vec2(world, 3)) * 2.0 - 1.0) * visuals.depth_range;
     transform.translation.z = depth;
 
@@ -349,7 +349,9 @@ fn hash01(h: u32) -> f32 {
 mod hud {
     use std::collections::VecDeque;
 
+    use bevy::ecs::resource::IsResource;
     use bevy::prelude::*;
+    use bevy::text::FontSize;
     use bevy_map_scatter::prelude::*;
 
     const SCATTER_LOG_LINES: usize = 8;
@@ -411,7 +413,10 @@ mod hud {
                     BackgroundColor(Color::srgba(0.02, 0.03, 0.05, 0.75)),
                     children![(
                         Text::new("Scatter log: waiting..."),
-                        TextFont::from_font_size(12.0),
+                        TextFont {
+                            font_size: FontSize::Px(12.0),
+                            ..default()
+                        },
                         TextColor(Color::srgb(0.8, 0.88, 1.0)),
                         ScatterLogText,
                     )],
@@ -427,7 +432,10 @@ mod hud {
                     BackgroundColor(Color::srgba(0.02, 0.03, 0.05, 0.75)),
                     children![(
                         Text::new("Stars: 0 | Asteroids: 0 | Debris: 0 | Comets: 0"),
-                        TextFont::from_font_size(14.0),
+                        TextFont {
+                            font_size: FontSize::Px(14.0),
+                            ..default()
+                        },
                         TextColor(Color::srgb(0.9, 0.95, 1.0)),
                         SpaceCounterText,
                     )],
@@ -438,7 +446,7 @@ mod hud {
 
     pub(super) fn update_space_counter(
         placements: Query<&ScatterStreamPlacement>,
-        entities: Query<Entity>,
+        entities: Query<Entity, Without<IsResource>>,
         mut text: Query<&mut Text, With<SpaceCounterText>>,
     ) {
         let Ok(mut text) = text.single_mut() else {

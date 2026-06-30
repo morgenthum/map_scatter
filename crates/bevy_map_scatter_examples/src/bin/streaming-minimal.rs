@@ -16,14 +16,21 @@ struct Visuals {
     material: Handle<StandardMaterial>,
 }
 
+#[derive(Resource)]
+struct PlacementLogging {
+    enabled: bool,
+}
+
 fn main() {
     App::new()
+        .insert_resource(PlacementLogging { enabled: true })
         .add_plugins(DefaultPlugins)
         .add_plugins(MapScatterPlugin)
         .add_plugins(MapScatterStreamingPlugin)
         .add_systems(Startup, setup)
         .add_systems(Update, drift_anchor)
         .add_observer(spawn_marker)
+        .add_observer(log_marker.run_if(|logging: Res<PlacementLogging>| logging.enabled))
         .run();
 }
 
@@ -78,4 +85,15 @@ fn spawn_marker(
         Mesh3d(visuals.mesh.clone()),
         MeshMaterial3d(visuals.material.clone()),
     ));
+}
+
+fn log_marker(event: On<ScatterStreamPlaced>) {
+    info!(
+        "placed '{}' in chunk ({}, {}) at ({:.1}, {:.1})",
+        event.placement.kind_id,
+        event.chunk_id.x,
+        event.chunk_id.y,
+        event.placement.position.x,
+        event.placement.position.y
+    );
 }

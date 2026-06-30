@@ -115,6 +115,9 @@ impl Default for ScatterBusConfig {
 }
 
 /// Bevy message containing the originating scatter request entity and the underlying [`ScatterEvent`].
+///
+/// `MapScatterPlugin` registers this with `App::add_message`, and the async job bus is drained into
+/// `Messages<ScatterMessage>` on the main thread.
 #[non_exhaustive]
 #[derive(Message, Debug, Clone)]
 pub struct ScatterMessage {
@@ -125,6 +128,9 @@ pub struct ScatterMessage {
 }
 
 /// Global bus for streaming scatter events from async tasks to the main thread.
+///
+/// This is a Bevy resource only. The plugin never queries for `ScatterBus`, avoiding Bevy 0.19's
+/// broad-query/resource-component ambiguity.
 #[derive(Resource, Clone)]
 pub struct ScatterBus {
     /// Sender used by async tasks to publish scatter messages.

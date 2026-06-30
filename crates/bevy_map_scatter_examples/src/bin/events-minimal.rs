@@ -1,5 +1,6 @@
 use bevy::prelude::*;
 use bevy_map_scatter::prelude::*;
+use glam::Vec2 as ScatterVec2;
 
 #[derive(Default, Resource)]
 struct PlanHandle(Handle<ScatterPlanAsset>);
@@ -39,7 +40,7 @@ fn trigger_request(
     }
 
     // The domain size for scattering.
-    let domain_extent = Vec2::new(10.0, 10.0);
+    let domain_extent = ScatterVec2::new(10.0, 10.0);
 
     // Create run configuration and seed for (deterministic) randomness.
     let config = RunConfig::new(domain_extent)

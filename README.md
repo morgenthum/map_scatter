@@ -14,13 +14,13 @@ Rule‑based object scattering for games and tools with clear rules, multiple di
 This repository is a Rust workspace with:
 
 - Core library: [`map_scatter`](./crates/map_scatter/) - fast, composable engine for rules, sampling, and layering.
-- Bevy plugin: [`bevy_map_scatter`](./crates/bevy_map_scatter/) - Bevy integration (Assets, ECS, async).
+- Bevy plugin: [`bevy_map_scatter`](./crates/bevy_map_scatter/) - Bevy 0.19 integration (Assets, ECS, async).
 - Examples: [`map_scatter_examples`](./crates/map_scatter_examples) and [`bevy_map_scatter_examples`](./crates/bevy_map_scatter_examples).
 
 ## Where to start
 
 - Building your own engine/tools? Start with the core crate: [`crates/map_scatter`](./crates/map_scatter/).
-- Using Bevy? Start with the plugin: [`crates/bevy_map_scatter`](./crates/bevy_map_scatter/).
+- Using Bevy? Start with the plugin: [`crates/bevy_map_scatter`](./crates/bevy_map_scatter/). The current `bevy_map_scatter` 0.5 line targets Bevy 0.19.
 
 The crate READMEs include:
 - Practical use cases
